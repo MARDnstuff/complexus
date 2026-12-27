@@ -1,0 +1,51 @@
+# Claude reads each pull request and posts its findings as a review.
+# It uses the Claude plan behind the CLAUDE_CODE_OAUTH_TOKEN secret, not a paid API key.
+name: Claude review
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+
+concurrency:
+  group: claude-review-${{ forgejo.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  review:
+    # Pull requests from forks get no secrets, so the review could not run there.
+    if: forgejo.event.pull_request.head.repo.full_name == forgejo.repository
+    runs-on: docker
+    timeout-minutes: 30
+    container:
+      image: node:22-bookworm
+    steps:
+      - name: Get the code
+        env:
+          TOKEN: ${{ forgejo.token }}
+          REPO_URL: ${{ forgejo.server_url }}/${{ forgejo.repository }}.git
+          HEAD_SHA: ${{ forgejo.event.pull_request.head.sha }}
+        run: |
+          git init -q .
+          auth=$(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)
+          git -c "http.extraHeader=Authorization: Basic $auth" fetch -q "$REPO_URL" '+refs/heads/*:refs/remotes/origin/*'
+          git checkout -q --detach "$HEAD_SHA"
+
+      - name: Install Claude Code
+        run: npm install -g --no-fund --no-audit @anthropic-ai/claude-code@2.1.352
+
+      - name: Review
+        env:
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          REVIEW_POST_TOKEN: ${{ forgejo.token }}
+          SERVER_URL: ${{ forgejo.server_url }}
+          REPOSITORY: ${{ forgejo.repository }}
+          PR_NUMBER: ${{ forgejo.event.pull_request.number }}
+          PR_TITLE: ${{ forgejo.event.pull_request.title }}
+          BASE_SHA: ${{ forgejo.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ forgejo.event.pull_request.head.sha }}
+          REVIEW_MODEL: sonnet
+          REVIEW_EFFORT: medium
+          # "false": the check passes once the review is posted, and you decide.
+          # "true": the check also fails when Claude reports a high-severity problem.
+          FAIL_ON_HIGH: "false"
+        run: python3 .forgejo/review/claude_review.py
