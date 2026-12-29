@@ -227,3 +227,4 @@ pyproject.toml
 
 dataset/
 diagrams/
+.DS_Store

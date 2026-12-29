@@ -74,6 +74,15 @@ def lines_in_diff(diff):
     return shown
 
 
+def hide_secrets(review):
+    """Mask the job's tokens, in case text in the diff tricked Claude into quoting one."""
+    text = json.dumps(review)
+    for name in ("CLAUDE_CODE_OAUTH_TOKEN", "REVIEW_POST_TOKEN"):
+        if secret := os.environ.get(name):
+            text = text.replace(secret, "[hidden]")
+    return json.loads(text)
+
+
 def ask_claude(title):
     """Run Claude Code with read-only tools and return its structured review."""
     prompt = (
@@ -98,7 +107,7 @@ def ask_claude(title):
         sys.exit(f"Claude Code gave no readable answer.\n{run.stdout}\n{run.stderr}")
     if answer.get("is_error") or not answer.get("structured_output"):
         sys.exit(f"The review did not finish: {answer.get('result')}\n{run.stderr}")
-    return answer["structured_output"]
+    return hide_secrets(answer["structured_output"])
 
 
 def post(path, payload):
